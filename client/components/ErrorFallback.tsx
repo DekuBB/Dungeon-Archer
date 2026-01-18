@@ -7,12 +7,15 @@ import {
   ScrollView,
   Text,
   Modal,
+  Image,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ThemedView } from "@/components/ThemedView";
 import { ThemedText } from "@/components/ThemedText";
 import { useTheme } from "@/hooks/useTheme";
-import { Spacing, BorderRadius, Fonts } from "@/constants/theme";
+import { GameColors, Spacing, BorderRadius, Fonts } from "@/constants/theme";
 
 export type ErrorFallbackProps = {
   error: Error;
@@ -21,6 +24,7 @@ export type ErrorFallbackProps = {
 
 export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
   const { theme } = useTheme();
+  const insets = useSafeAreaInsets();
   const [isModalVisible, setIsModalVisible] = useState(false);
 
   const handleRestart = async () => {
@@ -41,48 +45,50 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
   };
 
   return (
-    <ThemedView style={styles.container}>
+    <View style={styles.container}>
+      <LinearGradient
+        colors={[GameColors.background, "#2A1040", GameColors.background]}
+        style={StyleSheet.absoluteFill}
+      />
+
       {__DEV__ ? (
         <Pressable
           onPress={() => setIsModalVisible(true)}
-          style={({ pressed }) => [
+          style={[
             styles.topButton,
-            {
-              backgroundColor: theme.backgroundDefault,
-              opacity: pressed ? 0.8 : 1,
-            },
+            { top: insets.top + Spacing.lg },
           ]}
         >
-          <Feather name="alert-circle" size={20} color={theme.text} />
+          <Feather name="alert-circle" size={20} color={GameColors.textPrimary} />
         </Pressable>
       ) : null}
 
       <View style={styles.content}>
-        <ThemedText type="h1" style={styles.title}>
-          Something went wrong
-        </ThemedText>
+        <Image
+          source={require("../../assets/images/defeat-hero.png")}
+          style={styles.image}
+          resizeMode="contain"
+        />
 
-        <ThemedText type="body" style={styles.message}>
-          Please reload the app to continue.
+        <ThemedText style={styles.title}>The Dungeon Collapsed!</ThemedText>
+
+        <ThemedText style={styles.message}>
+          Something unexpected happened in Dungeon Archer. Our brave archer needs to restart the adventure.
         </ThemedText>
 
         <Pressable
           onPress={handleRestart}
           style={({ pressed }) => [
             styles.button,
-            {
-              backgroundColor: theme.link,
-              opacity: pressed ? 0.9 : 1,
-              transform: [{ scale: pressed ? 0.98 : 1 }],
-            },
+            { opacity: pressed ? 0.9 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] },
           ]}
         >
-          <ThemedText
-            type="body"
-            style={[styles.buttonText, { color: theme.buttonText }]}
+          <LinearGradient
+            colors={[GameColors.primary, GameColors.primaryDark]}
+            style={styles.buttonGradient}
           >
-            Try Again
-          </ThemedText>
+            <ThemedText style={styles.buttonText}>Rise Again</ThemedText>
+          </LinearGradient>
         </Pressable>
       </View>
 
@@ -139,7 +145,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
           </View>
         </Modal>
       ) : null}
-    </ThemedView>
+    </View>
   );
 }
 
@@ -151,53 +157,65 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: Spacing["2xl"],
+    backgroundColor: GameColors.background,
   },
   content: {
     alignItems: "center",
     justifyContent: "center",
-    gap: Spacing.lg,
     width: "100%",
-    maxWidth: 600,
+    maxWidth: 320,
+  },
+  image: {
+    width: 200,
+    height: 240,
+    marginBottom: Spacing["2xl"],
+    opacity: 0.8,
   },
   title: {
+    fontSize: 28,
+    fontFamily: "Rajdhani_700Bold",
+    color: GameColors.danger,
     textAlign: "center",
-    lineHeight: 40,
+    marginBottom: Spacing.lg,
   },
   message: {
+    fontSize: 16,
+    fontFamily: "Rajdhani_500Medium",
+    color: GameColors.textSecondary,
     textAlign: "center",
-    opacity: 0.7,
     lineHeight: 24,
+    marginBottom: Spacing["3xl"],
   },
   topButton: {
     position: "absolute",
-    top: Spacing["2xl"] + Spacing.lg,
     right: Spacing.lg,
     width: 44,
     height: 44,
     borderRadius: BorderRadius.md,
+    backgroundColor: GameColors.surface,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     zIndex: 10,
   },
   button: {
+    width: "100%",
+    borderRadius: BorderRadius.sm,
+    overflow: "hidden",
+  },
+  buttonGradient: {
     paddingVertical: Spacing.lg,
-    borderRadius: BorderRadius.md,
     paddingHorizontal: Spacing["2xl"],
-    minWidth: 200,
-    shadowColor: "#000",
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
+    alignItems: "center",
   },
   buttonText: {
-    fontWeight: "600",
+    fontWeight: "700",
     textAlign: "center",
-    fontSize: 16,
+    fontSize: 18,
+    color: GameColors.textPrimary,
+    fontFamily: "Rajdhani_700Bold",
+    textTransform: "uppercase",
+    letterSpacing: 1,
   },
   modalOverlay: {
     flex: 1,
