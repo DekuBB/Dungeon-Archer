@@ -1,30 +1,41 @@
 import { Platform } from "react-native";
 
-const tintColorLight = "#007AFF";
-const tintColorDark = "#0A84FF";
+export const GameColors = {
+  primary: "#6C63FF",
+  primaryDark: "#4C45E0",
+  secondary: "#00F5D4",
+  background: "#0A0E27",
+  surface: "#1A1F3A",
+  surfaceLight: "#252B4A",
+  textPrimary: "#FFFFFF",
+  textSecondary: "#A0A8C0",
+  success: "#00FF88",
+  danger: "#FF3366",
+  warning: "#FFB800",
+};
 
 export const Colors = {
   light: {
-    text: "#11181C",
+    text: GameColors.textPrimary,
     buttonText: "#FFFFFF",
-    tabIconDefault: "#687076",
-    tabIconSelected: tintColorLight,
-    link: "#007AFF",
-    backgroundRoot: "#FFFFFF", // Elevation 0
-    backgroundDefault: "#F2F2F2", // Elevation 1
-    backgroundSecondary: "#E6E6E6", // Elevation 2
-    backgroundTertiary: "#D9D9D9", // Elevation 3
+    tabIconDefault: GameColors.textSecondary,
+    tabIconSelected: GameColors.primary,
+    link: GameColors.primary,
+    backgroundRoot: GameColors.background,
+    backgroundDefault: GameColors.surface,
+    backgroundSecondary: GameColors.surfaceLight,
+    backgroundTertiary: "#303555",
   },
   dark: {
-    text: "#ECEDEE",
+    text: GameColors.textPrimary,
     buttonText: "#FFFFFF",
-    tabIconDefault: "#9BA1A6",
-    tabIconSelected: tintColorDark,
-    link: "#0A84FF",
-    backgroundRoot: "#1F2123", // Elevation 0
-    backgroundDefault: "#2A2C2E", // Elevation 1
-    backgroundSecondary: "#353739", // Elevation 2
-    backgroundTertiary: "#404244", // Elevation 3
+    tabIconDefault: GameColors.textSecondary,
+    tabIconSelected: GameColors.primary,
+    link: GameColors.primary,
+    backgroundRoot: GameColors.background,
+    backgroundDefault: GameColors.surface,
+    backgroundSecondary: GameColors.surfaceLight,
+    backgroundTertiary: "#303555",
   },
 };
 
@@ -54,65 +65,73 @@ export const BorderRadius = {
 };
 
 export const Typography = {
+  hero: {
+    fontSize: 48,
+    lineHeight: 56,
+    fontWeight: "700" as const,
+    fontFamily: "Rajdhani_700Bold",
+  },
   h1: {
     fontSize: 32,
     lineHeight: 40,
     fontWeight: "700" as const,
+    fontFamily: "Rajdhani_700Bold",
   },
   h2: {
     fontSize: 28,
     lineHeight: 36,
     fontWeight: "700" as const,
+    fontFamily: "Rajdhani_700Bold",
   },
   h3: {
     fontSize: 24,
     lineHeight: 32,
     fontWeight: "600" as const,
+    fontFamily: "Rajdhani_600SemiBold",
   },
   h4: {
     fontSize: 20,
     lineHeight: 28,
     fontWeight: "600" as const,
+    fontFamily: "Rajdhani_600SemiBold",
   },
   body: {
     fontSize: 16,
     lineHeight: 24,
-    fontWeight: "400" as const,
+    fontWeight: "500" as const,
+    fontFamily: "Rajdhani_500Medium",
   },
   small: {
     fontSize: 14,
     lineHeight: 20,
     fontWeight: "400" as const,
+    fontFamily: "Rajdhani_400Regular",
   },
   link: {
     fontSize: 16,
     lineHeight: 24,
     fontWeight: "400" as const,
+    fontFamily: "Rajdhani_400Regular",
   },
 };
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
-    sans: "system-ui",
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
+    sans: "Rajdhani_400Regular",
     serif: "ui-serif",
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
     rounded: "ui-rounded",
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: "ui-monospace",
   },
   default: {
-    sans: "normal",
+    sans: "Rajdhani_400Regular",
     serif: "serif",
     rounded: "normal",
     mono: "monospace",
   },
   web: {
-    sans: "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+    sans: "Rajdhani, system-ui, sans-serif",
     serif: "Georgia, 'Times New Roman', serif",
-    rounded:
-      "'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif",
-    mono: "SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+    rounded: "'SF Pro Rounded', sans-serif",
+    mono: "SFMono-Regular, Menlo, Monaco, Consolas, monospace",
   },
 });
