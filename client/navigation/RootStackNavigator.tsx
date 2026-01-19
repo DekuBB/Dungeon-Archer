@@ -8,6 +8,7 @@ import GameScreen from "@/screens/GameScreen";
 import VictoryScreen from "@/screens/VictoryScreen";
 import DefeatScreen from "@/screens/DefeatScreen";
 import ProfileScreen from "@/screens/ProfileScreen";
+import LeaderboardScreen from "@/screens/LeaderboardScreen";
 import { useScreenOptions } from "@/hooks/useScreenOptions";
 import { Dungeon } from "@/components/DungeonCard";
 
@@ -19,6 +20,7 @@ export type RootStackParamList = {
   Victory: { dungeon: Dungeon };
   Defeat: { dungeon: Dungeon };
   Profile: undefined;
+  Leaderboard: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -80,6 +82,13 @@ export default function RootStackNavigator() {
         component={ProfileScreen}
         options={{
           headerTitle: "Profile",
+        }}
+      />
+      <Stack.Screen
+        name="Leaderboard"
+        component={LeaderboardScreen}
+        options={{
+          headerTitle: "Leaderboard",
         }}
       />
     </Stack.Navigator>
