@@ -36,6 +36,10 @@ export default function MainMenuScreen() {
     navigation.navigate("Profile");
   };
 
+  const handleLeaderboard = () => {
+    navigation.navigate("Leaderboard");
+  };
+
   const handleWalletPress = () => {
     if (isConnected) {
       navigation.navigate("Profile");
@@ -103,7 +107,7 @@ export default function MainMenuScreen() {
               Profile
             </GameButton>
             <GameButton
-              onPress={() => {}}
+              onPress={handleLeaderboard}
               variant="ghost"
               style={styles.secondaryButton}
             >

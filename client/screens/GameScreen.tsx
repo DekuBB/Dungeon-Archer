@@ -17,8 +17,9 @@ import Animated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
-  withRepeat,
   withTiming,
+  withRepeat,
+  withSequence,
   Easing,
   runOnJS,
 } from "react-native-reanimated";
@@ -29,6 +30,7 @@ import {
 } from "react-native-gesture-handler";
 
 import { ThemedText } from "@/components/ThemedText";
+import { GameButton } from "@/components/GameButton";
 import { GameColors, Spacing, BorderRadius } from "@/constants/theme";
 import { RootStackParamList } from "@/navigation/RootStackNavigator";
 import { Dungeon } from "@/components/DungeonCard";
@@ -37,6 +39,8 @@ type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type GameRouteProp = RouteProp<RootStackParamList, "Game">;
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
+const GAME_AREA_TOP = 120;
+const GAME_AREA_BOTTOM = 200;
 
 interface Enemy {
   id: number;
@@ -44,15 +48,22 @@ interface Enemy {
   y: number;
   health: number;
   maxHealth: number;
+  isBoss: boolean;
+  speed: number;
+  size: number;
 }
 
 interface Projectile {
   id: number;
   x: number;
   y: number;
-  targetX: number;
-  targetY: number;
+  velocityX: number;
+  velocityY: number;
+  damage: number;
 }
+
+const TOTAL_ROUNDS = 10;
+const BOSS_ROUNDS = [5, 10];
 
 export default function GameScreen() {
   const insets = useSafeAreaInsets();
@@ -61,154 +72,246 @@ export default function GameScreen() {
   const { dungeon } = route.params;
 
   const [health, setHealth] = useState(100);
+  const [maxHealth] = useState(100);
   const [enemies, setEnemies] = useState<Enemy[]>([]);
   const [projectiles, setProjectiles] = useState<Projectile[]>([]);
   const [score, setScore] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
-  const [gameTime, setGameTime] = useState(0);
+  const [currentRound, setCurrentRound] = useState(1);
+  const [enemiesKilledInRound, setEnemiesKilledInRound] = useState(0);
+  const [roundComplete, setRoundComplete] = useState(false);
+  const [showRoundBanner, setShowRoundBanner] = useState(true);
 
   const playerX = useSharedValue(SCREEN_WIDTH / 2 - 30);
-  const playerY = useSharedValue(SCREEN_HEIGHT - 200);
+  const playerY = useSharedValue(SCREEN_HEIGHT - GAME_AREA_BOTTOM);
   const playerScale = useSharedValue(1);
 
   const gameLoopRef = useRef<NodeJS.Timeout | null>(null);
-  const spawnRef = useRef<NodeJS.Timeout | null>(null);
+  const shootIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const projectileIdRef = useRef(0);
   const enemyIdRef = useRef(0);
 
-  const spawnEnemy = useCallback(() => {
-    const newEnemy: Enemy = {
-      id: enemyIdRef.current++,
-      x: Math.random() * (SCREEN_WIDTH - 60) + 30,
-      y: -50,
-      health: 30,
-      maxHealth: 30,
-    };
-    setEnemies((prev) => [...prev, newEnemy]);
-  }, []);
+  const isBossRound = BOSS_ROUNDS.includes(currentRound);
+  const enemiesPerRound = isBossRound ? 1 : 3 + Math.floor(currentRound / 2);
+
+  const spawnEnemiesForRound = useCallback(() => {
+    const newEnemies: Enemy[] = [];
+    
+    if (isBossRound) {
+      newEnemies.push({
+        id: enemyIdRef.current++,
+        x: SCREEN_WIDTH / 2 - 40,
+        y: GAME_AREA_TOP + 50,
+        health: 150 + (currentRound * 20),
+        maxHealth: 150 + (currentRound * 20),
+        isBoss: true,
+        speed: 0.3,
+        size: 80,
+      });
+    } else {
+      const enemyCount = enemiesPerRound;
+      for (let i = 0; i < enemyCount; i++) {
+        const spacing = SCREEN_WIDTH / (enemyCount + 1);
+        newEnemies.push({
+          id: enemyIdRef.current++,
+          x: spacing * (i + 1) - 25,
+          y: GAME_AREA_TOP + 30 + Math.random() * 100,
+          health: 20 + (currentRound * 5),
+          maxHealth: 20 + (currentRound * 5),
+          isBoss: false,
+          speed: 0.5 + (currentRound * 0.1),
+          size: 50,
+        });
+      }
+    }
+    
+    setEnemies(newEnemies);
+    setEnemiesKilledInRound(0);
+    setRoundComplete(false);
+  }, [currentRound, isBossRound, enemiesPerRound]);
+
+  useEffect(() => {
+    setShowRoundBanner(true);
+    const timer = setTimeout(() => {
+      setShowRoundBanner(false);
+      spawnEnemiesForRound();
+    }, 2000);
+    
+    return () => clearTimeout(timer);
+  }, [currentRound, spawnEnemiesForRound]);
 
   const shootProjectile = useCallback(() => {
-    if (enemies.length === 0) return;
+    if (enemies.length === 0 || isPaused || showRoundBanner) return;
 
-    const closestEnemy = enemies.reduce((closest, enemy) => {
-      const distToCurrent = Math.abs(enemy.y - playerY.value);
-      const distToClosest = Math.abs(closest.y - playerY.value);
+    const aliveEnemies = enemies.filter(e => e.health > 0);
+    if (aliveEnemies.length === 0) return;
+
+    const closestEnemy = aliveEnemies.reduce((closest, enemy) => {
+      const distToCurrent = Math.sqrt(
+        Math.pow(enemy.x - playerX.value, 2) + Math.pow(enemy.y - playerY.value, 2)
+      );
+      const distToClosest = Math.sqrt(
+        Math.pow(closest.x - playerX.value, 2) + Math.pow(closest.y - playerY.value, 2)
+      );
       return distToCurrent < distToClosest ? enemy : closest;
     });
 
+    const dx = closestEnemy.x + closestEnemy.size / 2 - (playerX.value + 30);
+    const dy = closestEnemy.y + closestEnemy.size / 2 - playerY.value;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const speed = 12;
+
     const newProjectile: Projectile = {
       id: projectileIdRef.current++,
-      x: playerX.value + 30,
-      y: playerY.value,
-      targetX: closestEnemy.x,
-      targetY: closestEnemy.y,
+      x: playerX.value + 25,
+      y: playerY.value - 10,
+      velocityX: (dx / dist) * speed,
+      velocityY: (dy / dist) * speed,
+      damage: 10,
     };
 
     setProjectiles((prev) => [...prev, newProjectile]);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  }, [enemies, playerX.value, playerY.value]);
+  }, [enemies, isPaused, showRoundBanner, playerX.value, playerY.value]);
 
   useEffect(() => {
-    if (isPaused) return;
+    if (isPaused || showRoundBanner) return;
+
+    shootIntervalRef.current = setInterval(shootProjectile, 400);
+    
+    return () => {
+      if (shootIntervalRef.current) clearInterval(shootIntervalRef.current);
+    };
+  }, [shootProjectile, isPaused, showRoundBanner]);
+
+  useEffect(() => {
+    if (isPaused || showRoundBanner) return;
 
     gameLoopRef.current = setInterval(() => {
-      setGameTime((prev) => prev + 1);
-
-      setEnemies((prev) =>
-        prev
-          .map((enemy) => ({ ...enemy, y: enemy.y + 1 }))
-          .filter((enemy) => enemy.y < SCREEN_HEIGHT && enemy.health > 0)
-      );
-
-      setProjectiles((prev) => {
-        const updated = prev
-          .map((p) => {
-            const dx = p.targetX - p.x;
-            const dy = p.targetY - p.y;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            if (dist < 10) return null;
-            return {
-              ...p,
-              x: p.x + (dx / dist) * 15,
-              y: p.y + (dy / dist) * 15,
-            };
-          })
-          .filter(Boolean) as Projectile[];
-
-        updated.forEach((proj) => {
-          setEnemies((enemies) =>
-            enemies.map((enemy) => {
-              const dx = enemy.x - proj.x;
-              const dy = enemy.y - proj.y;
-              const dist = Math.sqrt(dx * dx + dy * dy);
-              if (dist < 40) {
-                const newHealth = enemy.health - 10;
-                if (newHealth <= 0) {
-                  setScore((s) => s + 10);
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                }
-                return { ...enemy, health: newHealth };
-              }
-              return enemy;
-            })
-          );
-        });
-
-        return updated;
-      });
-
       setEnemies((prev) => {
-        prev.forEach((enemy) => {
-          if (enemy.y > playerY.value - 50 && enemy.health > 0) {
+        return prev.map((enemy) => {
+          if (enemy.health <= 0) return enemy;
+
+          let newY = enemy.y;
+          let newX = enemy.x;
+          
+          if (enemy.isBoss) {
+            newX = enemy.x + Math.sin(Date.now() / 500) * 2;
+            newY = enemy.y + Math.sin(Date.now() / 1000) * 0.5;
+          } else {
+            newY = enemy.y + enemy.speed;
+            newX = enemy.x + Math.sin(Date.now() / 300 + enemy.id) * 0.8;
+          }
+
+          newX = Math.max(10, Math.min(SCREEN_WIDTH - enemy.size - 10, newX));
+
+          if (newY > playerY.value - 60 && enemy.health > 0) {
             setHealth((h) => {
-              const newHealth = h - 5;
+              const damage = enemy.isBoss ? 20 : 10;
+              const newHealth = h - damage;
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
               if (newHealth <= 0) {
                 navigation.replace("Defeat", { dungeon });
               }
               return Math.max(0, newHealth);
             });
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            return { ...enemy, y: GAME_AREA_TOP + 50, health: enemy.health };
           }
+
+          return { ...enemy, x: newX, y: newY };
         });
-        return prev.filter((e) => e.y <= playerY.value - 50 || e.health <= 0);
       });
 
-      if (score >= 100) {
-        navigation.replace("Victory", { dungeon });
-      }
-    }, 50);
+      setProjectiles((prev) => {
+        const updated: Projectile[] = [];
+        
+        prev.forEach((proj) => {
+          const newX = proj.x + proj.velocityX;
+          const newY = proj.y + proj.velocityY;
 
-    spawnRef.current = setInterval(spawnEnemy, 2000);
+          if (newY < GAME_AREA_TOP - 20 || newY > SCREEN_HEIGHT || newX < -20 || newX > SCREEN_WIDTH + 20) {
+            return;
+          }
 
-    const shootInterval = setInterval(shootProjectile, 500);
+          let hit = false;
+          setEnemies((enemies) =>
+            enemies.map((enemy) => {
+              if (enemy.health <= 0) return enemy;
+              
+              const enemyCenterX = enemy.x + enemy.size / 2;
+              const enemyCenterY = enemy.y + enemy.size / 2;
+              const hitRadius = enemy.size / 2 + 10;
+              
+              const dx = enemyCenterX - newX;
+              const dy = enemyCenterY - newY;
+              const dist = Math.sqrt(dx * dx + dy * dy);
+              
+              if (dist < hitRadius) {
+                hit = true;
+                const newHealth = enemy.health - proj.damage;
+                
+                if (newHealth <= 0) {
+                  const points = enemy.isBoss ? 50 : 10;
+                  setScore((s) => s + points);
+                  setEnemiesKilledInRound((k) => k + 1);
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                }
+                
+                return { ...enemy, health: Math.max(0, newHealth) };
+              }
+              return enemy;
+            })
+          );
+
+          if (!hit) {
+            updated.push({ ...proj, x: newX, y: newY });
+          }
+        });
+
+        return updated;
+      });
+    }, 16);
 
     return () => {
       if (gameLoopRef.current) clearInterval(gameLoopRef.current);
-      if (spawnRef.current) clearInterval(spawnRef.current);
-      clearInterval(shootInterval);
     };
-  }, [isPaused, shootProjectile, spawnEnemy, score, navigation, dungeon]);
+  }, [isPaused, showRoundBanner, navigation, dungeon, playerY.value]);
+
+  useEffect(() => {
+    const aliveEnemies = enemies.filter(e => e.health > 0);
+    if (aliveEnemies.length === 0 && enemies.length > 0 && !roundComplete && !showRoundBanner) {
+      setRoundComplete(true);
+      
+      if (currentRound >= TOTAL_ROUNDS) {
+        setTimeout(() => {
+          navigation.replace("Victory", { dungeon });
+        }, 1000);
+      } else {
+        setTimeout(() => {
+          setCurrentRound((r) => r + 1);
+        }, 1500);
+      }
+    }
+  }, [enemies, roundComplete, currentRound, showRoundBanner, navigation, dungeon]);
 
   const panGesture = Gesture.Pan()
     .onUpdate((event) => {
       playerX.value = Math.max(
-        0,
-        Math.min(SCREEN_WIDTH - 60, event.absoluteX - 30)
+        10,
+        Math.min(SCREEN_WIDTH - 70, event.absoluteX - 30)
       );
     })
     .onStart(() => {
-      playerScale.value = withSpring(1.1);
+      playerScale.value = withSpring(1.05);
     })
     .onEnd(() => {
       playerScale.value = withSpring(1);
     });
 
   const playerAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: playerX.value },
-      { translateY: playerY.value },
-      { scale: playerScale.value },
-    ],
+    left: playerX.value,
+    top: playerY.value,
+    transform: [{ scale: playerScale.value }],
   }));
 
   const handlePause = async () => {
@@ -228,18 +331,23 @@ export default function GameScreen() {
         resizeMode="cover"
       >
         <LinearGradient
-          colors={["rgba(10,14,39,0.3)", "rgba(10,14,39,0.6)"]}
+          colors={["rgba(10,14,39,0.4)", "rgba(10,14,39,0.6)"]}
           style={StyleSheet.absoluteFill}
         />
 
-        <View style={[styles.hud, { paddingTop: insets.top + Spacing.md }]}>
-          <View style={styles.healthContainer}>
-            <ThemedText style={styles.healthLabel}>HP</ThemedText>
-            <View style={styles.healthBarBg}>
-              <View
-                style={[styles.healthBarFill, { width: `${health}%` }]}
-              />
+        <View style={[styles.hud, { paddingTop: insets.top + Spacing.sm }]}>
+          <View style={styles.leftHud}>
+            <View style={styles.healthContainer}>
+              <ThemedText style={styles.healthLabel}>HP</ThemedText>
+              <View style={styles.healthBarBg}>
+                <View
+                  style={[styles.healthBarFill, { width: `${(health / maxHealth) * 100}%` }]}
+                />
+              </View>
             </View>
+            <ThemedText style={styles.roundText}>
+              Round {currentRound}/{TOTAL_ROUNDS}
+            </ThemedText>
           </View>
 
           <View style={styles.scoreContainer}>
@@ -262,26 +370,48 @@ export default function GameScreen() {
         <GestureDetector gesture={panGesture}>
           <View style={styles.gameArea}>
             {enemies.map((enemy) => (
-              <Animated.View
-                key={enemy.id}
-                style={[
-                  styles.enemy,
-                  {
-                    left: enemy.x,
-                    top: enemy.y,
-                  },
-                ]}
-              >
-                <View style={styles.enemyHealthBar}>
-                  <View
+              enemy.health > 0 ? (
+                <View
+                  key={enemy.id}
+                  style={[
+                    styles.enemy,
+                    {
+                      left: enemy.x,
+                      top: enemy.y,
+                      width: enemy.size,
+                      height: enemy.size,
+                    },
+                  ]}
+                >
+                  <View style={[styles.enemyHealthBar, { width: enemy.size }]}>
+                    <View
+                      style={[
+                        styles.enemyHealthFill,
+                        { 
+                          width: `${(enemy.health / enemy.maxHealth) * 100}%`,
+                          backgroundColor: enemy.isBoss ? GameColors.warning : GameColors.danger,
+                        },
+                      ]}
+                    />
+                  </View>
+                  <View 
                     style={[
-                      styles.enemyHealthFill,
-                      { width: `${(enemy.health / enemy.maxHealth) * 100}%` },
-                    ]}
-                  />
+                      styles.enemyBody, 
+                      { 
+                        width: enemy.size - 10, 
+                        height: enemy.size - 10,
+                        borderRadius: enemy.isBoss ? 12 : (enemy.size - 10) / 2,
+                        backgroundColor: enemy.isBoss ? GameColors.warning : GameColors.danger,
+                        borderColor: enemy.isBoss ? "#CC9900" : "#CC2952",
+                      }
+                    ]} 
+                  >
+                    {enemy.isBoss ? (
+                      <Feather name="zap" size={32} color={GameColors.background} />
+                    ) : null}
+                  </View>
                 </View>
-                <View style={styles.enemyBody} />
-              </Animated.View>
+              ) : null
             ))}
 
             {projectiles.map((proj) => (
@@ -307,15 +437,37 @@ export default function GameScreen() {
           </View>
         </GestureDetector>
 
+        {showRoundBanner ? (
+          <View style={styles.roundBanner}>
+            <ThemedText style={styles.roundBannerTitle}>
+              {isBossRound ? "BOSS ROUND" : `ROUND ${currentRound}`}
+            </ThemedText>
+            <ThemedText style={styles.roundBannerSubtitle}>
+              {isBossRound ? "Defeat the boss!" : `Defeat ${enemiesPerRound} enemies`}
+            </ThemedText>
+          </View>
+        ) : null}
+
+        {roundComplete && currentRound < TOTAL_ROUNDS ? (
+          <View style={styles.roundCompleteBanner}>
+            <ThemedText style={styles.roundCompleteText}>Round Complete!</ThemedText>
+          </View>
+        ) : null}
+
         {isPaused ? (
           <View style={styles.pauseOverlay}>
             <ThemedText style={styles.pauseTitle}>PAUSED</ThemedText>
-            <Pressable onPress={handlePause} style={styles.resumeButton}>
-              <ThemedText style={styles.resumeText}>Resume</ThemedText>
-            </Pressable>
-            <Pressable onPress={handleExit} style={styles.exitButton}>
-              <ThemedText style={styles.exitText}>Exit Dungeon</ThemedText>
-            </Pressable>
+            <ThemedText style={styles.pauseInfo}>
+              Round {currentRound}/{TOTAL_ROUNDS}
+            </ThemedText>
+            <View style={styles.pauseButtons}>
+              <GameButton onPress={handlePause} variant="primary" size="large">
+                Resume
+              </GameButton>
+              <GameButton onPress={handleExit} variant="danger">
+                Exit Dungeon
+              </GameButton>
+            </View>
           </View>
         ) : null}
       </ImageBackground>
@@ -334,60 +486,67 @@ const styles = StyleSheet.create({
   hud: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: Spacing.lg,
+    alignItems: "flex-start",
+    paddingHorizontal: Spacing.md,
     zIndex: 10,
+  },
+  leftHud: {
+    flex: 1,
   },
   healthContainer: {
     flexDirection: "row",
     alignItems: "center",
-    flex: 1,
   },
   healthLabel: {
     color: GameColors.textPrimary,
     fontFamily: "Rajdhani_700Bold",
-    fontSize: 14,
-    marginRight: Spacing.sm,
+    fontSize: 12,
+    marginRight: Spacing.xs,
   },
   healthBarBg: {
-    flex: 1,
-    maxWidth: 120,
-    height: 12,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    borderRadius: 6,
+    width: 100,
+    height: 10,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    borderRadius: 5,
     overflow: "hidden",
   },
   healthBarFill: {
     height: "100%",
     backgroundColor: GameColors.success,
-    borderRadius: 6,
+    borderRadius: 5,
+  },
+  roundText: {
+    color: GameColors.textSecondary,
+    fontFamily: "Rajdhani_500Medium",
+    fontSize: 12,
+    marginTop: 4,
   },
   scoreContainer: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: "rgba(0,0,0,0.6)",
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs,
     borderRadius: BorderRadius.full,
   },
   tokenIcon: {
-    width: 20,
-    height: 20,
+    width: 18,
+    height: 18,
     marginRight: Spacing.xs,
   },
   scoreText: {
     color: GameColors.warning,
     fontFamily: "Rajdhani_700Bold",
-    fontSize: 18,
+    fontSize: 16,
   },
   pauseButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(0,0,0,0.6)",
     justifyContent: "center",
     alignItems: "center",
-    marginLeft: Spacing.lg,
+    marginLeft: Spacing.md,
   },
   gameArea: {
     flex: 1,
@@ -403,76 +562,95 @@ const styles = StyleSheet.create({
   },
   enemy: {
     position: "absolute",
-    width: 50,
     alignItems: "center",
   },
   enemyHealthBar: {
-    width: 40,
-    height: 4,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    borderRadius: 2,
+    height: 5,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    borderRadius: 3,
     marginBottom: 4,
+    overflow: "hidden",
   },
   enemyHealthFill: {
     height: "100%",
-    backgroundColor: GameColors.danger,
-    borderRadius: 2,
+    borderRadius: 3,
   },
   enemyBody: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: GameColors.danger,
     borderWidth: 3,
-    borderColor: "#CC2952",
+    justifyContent: "center",
+    alignItems: "center",
   },
   projectile: {
     position: "absolute",
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
     backgroundColor: GameColors.secondary,
     shadowColor: GameColors.secondary,
     shadowOffset: { width: 0, height: 0 },
     shadowOpacity: 1,
-    shadowRadius: 8,
+    shadowRadius: 6,
   },
-  pauseOverlay: {
+  roundBanner: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(10,14,39,0.9)",
     justifyContent: "center",
     alignItems: "center",
     zIndex: 100,
   },
-  pauseTitle: {
+  roundBannerTitle: {
     fontSize: 48,
     fontFamily: "Rajdhani_700Bold",
     color: GameColors.textPrimary,
+    textShadowColor: GameColors.primary,
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 20,
+  },
+  roundBannerSubtitle: {
+    fontSize: 18,
+    fontFamily: "Rajdhani_500Medium",
+    color: GameColors.textSecondary,
+    marginTop: Spacing.md,
+  },
+  roundCompleteBanner: {
+    position: "absolute",
+    top: "40%",
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    zIndex: 50,
+  },
+  roundCompleteText: {
+    fontSize: 32,
+    fontFamily: "Rajdhani_700Bold",
+    color: GameColors.success,
+    textShadowColor: GameColors.success,
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 15,
+  },
+  pauseOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(10,14,39,0.95)",
+    justifyContent: "center",
+    alignItems: "center",
+    zIndex: 100,
+    paddingHorizontal: Spacing.xl,
+  },
+  pauseTitle: {
+    fontSize: 56,
+    fontFamily: "Rajdhani_700Bold",
+    color: GameColors.textPrimary,
+    marginBottom: Spacing.md,
+  },
+  pauseInfo: {
+    fontSize: 18,
+    fontFamily: "Rajdhani_500Medium",
+    color: GameColors.textSecondary,
     marginBottom: Spacing["3xl"],
   },
-  resumeButton: {
-    backgroundColor: GameColors.primary,
-    paddingHorizontal: Spacing["3xl"],
-    paddingVertical: Spacing.lg,
-    borderRadius: BorderRadius.md,
-    marginBottom: Spacing.lg,
-  },
-  resumeText: {
-    color: GameColors.textPrimary,
-    fontFamily: "Rajdhani_700Bold",
-    fontSize: 18,
-    textTransform: "uppercase",
-  },
-  exitButton: {
-    backgroundColor: GameColors.surface,
-    paddingHorizontal: Spacing["3xl"],
-    paddingVertical: Spacing.lg,
-    borderRadius: BorderRadius.md,
-  },
-  exitText: {
-    color: GameColors.danger,
-    fontFamily: "Rajdhani_700Bold",
-    fontSize: 18,
-    textTransform: "uppercase",
+  pauseButtons: {
+    width: "100%",
+    maxWidth: 280,
+    gap: Spacing.lg,
   },
 });
